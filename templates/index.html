@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Chat Stream</title>
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; padding: 24px; background:#f7fafc; line-height: 1.6 }
+    #output { 
+      border:1px solid #e2e8f0; 
+      padding:20px; 
+      min-height:120px; 
+      background:white; 
+      border-radius:8px;
+      font-size: 14px;
+      overflow-wrap: break-word;
+    }
+    #controls { margin-top:12px }
+    input[type=text] { width:70%; padding:8px; border:1px solid #d1d5db; border-radius:4px }
+    button { padding:8px 12px; margin-right:8px; border:none; border-radius:4px; cursor:pointer }
+    button:not(:disabled) { background:#3b82f6; color:white }
+    button:disabled { background:#9ca3af; color:#6b7280 }
+    .status { margin-left:12px; color: #6b7280; font-size:13px }
+    
+    /* Markdown styling */
+    #output h1 { font-size:24px; font-weight:700; margin:20px 0 12px 0; color:#1f2937; border-bottom:2px solid #e5e7eb; padding-bottom:8px }
+    #output h2 { font-size:20px; font-weight:600; margin:18px 0 10px 0; color:#374151 }
+    #output h3 { font-size:16px; font-weight:600; margin:16px 0 8px 0; color:#4b5563 }
+    #output h4 { font-size:14px; font-weight:600; margin:14px 0 6px 0; color:#6b7280 }
+    #output p { margin:8px 0; color:#374151 }
+    #output strong { font-weight:600; color:#1f2937 }
+    #output em { font-style:italic; color:#4b5563 }
+    #output code { 
+      background:#f3f4f6; 
+      padding:2px 4px; 
+      border-radius:3px; 
+      font-family:'Monaco','Menlo','Ubuntu Mono',monospace; 
+      font-size:13px;
+      color:#dc2626 
+    }
+    #output pre { 
+      background:#1f2937; 
+      color:#f9fafb; 
+      padding:12px; 
+      border-radius:6px; 
+      overflow-x:auto; 
+      margin:12px 0;
+      font-family:'Monaco','Menlo','Ubuntu Mono',monospace;
+      font-size:13px;
+      line-height:1.4
+    }
+    #output pre code { background:transparent; color:inherit; padding:0 }
+    #output ul, #output ol { margin:8px 0; padding-left:20px }
+    #output li { margin:4px 0; color:#374151 }
+    #output blockquote { 
+      border-left:4px solid #d1d5db; 
+      padding-left:12px; 
+      margin:12px 0; 
+      color:#6b7280; 
+      font-style:italic 
+    }
+    #output hr { border:none; border-top:1px solid #e5e7eb; margin:20px 0 }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/marked@9.1.6/marked.min.js"></script>
+</head>
+<body>
+  <h2>Gemini Live — Low-latency streaming demo</h2>
+
+  <div>
+    <input id="message" type="text" placeholder="Type your message here" value="Hello, how are you?" />
+    <button id="startBtn">Start Stream</button>
+    <button id="testBtn">Test SSE</button>
+    <button id="stopBtn" disabled>Stop</button>
+    <span class="status" id="status">idle</span>
+  </div>
+
+  <div id="controls"></div>
+
+  <h3>Live output</h3>
+  <div id="output"></div>
+
+  <script>
+    let evtSource = null;
+    let rawText = '';
+    const startBtn = document.getElementById('startBtn');
+    const testBtn = document.getElementById('testBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const output = document.getElementById('output');
+    const status = document.getElementById('status');
+
+    function setStatus(t){ status.textContent = t }
+
+    function renderMarkdown() {
+      // Parse and render markdown with syntax highlighting
+      const html = marked.parse(rawText, {
+        breaks: true,
+        gfm: true
+      });
+      output.innerHTML = html;
+      
+      // Auto-scroll to bottom
+      window.scrollTo(0, document.body.scrollHeight);
+    }
+
+    function startStream(endpoint, params = {}) {
+      rawText = '';
+      output.innerHTML = '';
+      setStatus('connecting...');
+
+      const url = new URL(endpoint, location.origin);
+      Object.entries(params).forEach(([key, value]) => {
+        url.searchParams.set(key, value);
+      });
+      
+      evtSource = new EventSource(url.toString());
+
+      evtSource.onopen = () => { 
+        console.debug('SSE open'); 
+        setStatus('connected — streaming...'); 
+        startBtn.disabled = true; 
+        testBtn.disabled = true;
+        stopBtn.disabled = false;
+      }
+
+      evtSource.onmessage = (e) => {
+        // debug: show chunk size in console
+        if (e && typeof e.data === 'string') {
+          console.debug('chunk', e.data.length, e.data);
+        }
+        
+        // Append new chunk to raw text
+        rawText += e.data;
+        
+        // Re-render markdown with updated content
+        renderMarkdown();
+      }
+
+      evtSource.addEventListener('done', (e) => {
+        setStatus('done');
+        evtSource.close();
+        startBtn.disabled = false; 
+        testBtn.disabled = false;
+        stopBtn.disabled = true;
+        // Final render to ensure everything is formatted
+        renderMarkdown();
+      });
+
+      evtSource.onerror = (err) => {
+        console.error('SSE error', err);
+        setStatus('error or closed');
+        if(evtSource) evtSource.close();
+        startBtn.disabled = false; 
+        testBtn.disabled = false;
+        stopBtn.disabled = true;
+      }
+    }
+
+    startBtn.onclick = () => {
+      const msg = document.getElementById('message').value.trim();
+      if(!msg) return alert('type a message');
+      startStream('/stream_chat', { message: msg });
+    }
+
+    testBtn.onclick = () => {
+      startStream('/stream_test');
+    }
+
+    stopBtn.onclick = () => {
+      if(evtSource){ 
+        evtSource.close(); 
+        setStatus('stopped by user'); 
+        startBtn.disabled = false; 
+        testBtn.disabled = false;
+        stopBtn.disabled = true;
+      }
+    }
+  </script>
+</body>
+</html>
