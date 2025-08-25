@@ -16,7 +16,7 @@ if not GOOGLE_API_KEY:
 
 # init genai client
 client = genai.Client(api_key=GOOGLE_API_KEY)
-MODEL_NAME = "gemini-2.0-flash-exp"  # better streaming than 2.5-flash
+MODEL_NAME = "gemini-2.5-flash-lite"  # better streaming than 2.5-flash
 
 app = FastAPI()
 
